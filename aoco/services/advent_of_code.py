@@ -45,8 +45,9 @@ class AdventOfCodeService:
         solution_runner_service = self._get_solution_runner_service(day)
         if solution_runner_service.state.has_done:
             return None
-        answer = solution_runner_service.run()
-        return SolutionResult(answer, solution_runner_service.state.is_test)
+        output = solution_runner_service.run()
+        return SolutionResult(output.answer, solution_runner_service.state.is_test,
+                              logs=output.logs, display_answer=output.display_answer)
 
     def advance_solution(self, day: str, answer: str):
         solution_runner_service = self._get_solution_runner_service(day)

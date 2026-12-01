@@ -1,6 +1,6 @@
+import asyncio
 import re
 from pathlib import Path
-from time import sleep
 from termcolor import colored
 from termcolor._types import Color
 
@@ -10,12 +10,16 @@ from aoco.services.advent_of_code import AdventOfCodeService
 from aoco.services.file import FileService
 from aoco.services.logger import LoggerService
 from aoco.services.prompt import PromptService
+from aoco.services.runner import SolutionExecutionError
 from aoco.services.storage import StorageService
 from aoco.utils import (
     get_blueprint_dir,
     get_consumer_days_dir,
     clear,
     get_consumer_day_dir,
+    get_consumer_day_solution_file,
+    get_consumer_day_input_file,
+    get_consumer_day_input_test_file,
 )
 
 
@@ -45,24 +49,37 @@ class CommandManager:
         return selected_day
 
     def watch_solutions(self, day: str):
+        asyncio.run(self._watch_solutions(day))
+
+    async def _watch_solutions(self, day: str):
+        paths = (get_consumer_day_solution_file(day), get_consumer_day_input_file(day),
+                 get_consumer_day_input_test_file(day))
         while True:
+            snapshot = _file_snapshot(paths)
             clear()
             self._print_solution_run_header(day)
-            result = self.advent_of_code_service.run_solution(day)
-            has_already_submitted = result is None
-            if has_already_submitted:
+            try:
+                result = self.advent_of_code_service.run_solution(day)
+            except SolutionExecutionError as exc:
+                LoggerService.log(str(exc))
+                LoggerService.log("\nWaiting for a file change (Ctrl+C to quit)...")
+                await _wait_for_change(paths, snapshot)
+                continue
+            if result is None:
                 return LoggerService.log(s.run_phase_well_done)
 
-            continue_message = (
-                s.run_phase_should_continue
-                if result.is_test
-                else s.run_phase_should_submit
-            )
-            self._print_answer(result.answer)
-            should_continue = PromptService.confirm(continue_message)
-            sleep(0.5)
-            if should_continue:
+            if result.logs:
+                LoggerService.log(colored("LOGS", color="cyan", attrs=["bold"]))
+                LoggerService.log(result.logs)
+                LoggerService.log("")
+            self._print_answer(result.display_answer)
+            message = s.run_phase_should_continue if result.is_test else s.run_phase_should_submit
+            choice = await _confirm_or_change(message, paths, snapshot)
+            if choice is True and _file_snapshot(paths) == snapshot:
                 self.advent_of_code_service.advance_solution(day, answer=result.answer)
+            elif choice is False:
+                LoggerService.log("Waiting for a file change (Ctrl+C to quit)...")
+                await _wait_for_change(paths, snapshot)
 
     def _initialize(self):
         self._set_storage()
@@ -124,3 +141,34 @@ class CommandManager:
         has_session_token_not_set = session_token is None
         has_year_not_set = year is None
         return has_session_token_not_set or has_year_not_set
+
+
+def _file_snapshot(paths):
+    snapshot = []
+    for path in paths:
+        try:
+            stat = path.stat()
+            snapshot.append((stat.st_mtime_ns, stat.st_size, stat.st_ino))
+        except FileNotFoundError:
+            snapshot.append(None)
+    return tuple(snapshot)
+
+
+async def _wait_for_change(paths, snapshot):
+    while _file_snapshot(paths) == snapshot:
+        await asyncio.sleep(0.25)
+
+
+async def _confirm_or_change(message, paths, snapshot):
+    prompt = asyncio.create_task(PromptService.confirm_async(message))
+    changed = asyncio.create_task(_wait_for_change(paths, snapshot))
+    try:
+        done, _ = await asyncio.wait((prompt, changed), return_when=asyncio.FIRST_COMPLETED)
+        if changed in done:
+            return None
+        return prompt.result()
+    finally:
+        for task in (prompt, changed):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(prompt, changed, return_exceptions=True)

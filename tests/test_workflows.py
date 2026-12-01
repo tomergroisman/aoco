@@ -1,3 +1,4 @@
+import asyncio
 import os
 import subprocess
 import sys
@@ -7,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from aoco.services.storage import StorageService
+from aoco.command_manager import _confirm_or_change, _file_snapshot
 from aoco.services.runner import RunnerService
 from aoco.services.network import NetworkService
 from aoco.services.advent_of_code import AdventOfCodeService
@@ -28,10 +30,35 @@ class WorkflowsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='aoco space ') as directory:
             script = Path(directory) / 'solution.py'
             script.write_text('import sys\nprint(sys.argv[1])\n')
-            self.assertEqual(RunnerService.run_python_script(script, 'input test.txt'), 'input test.txt')
+            self.assertEqual(RunnerService.run_python_script(script, 'input test.txt').answer, 'input test.txt')
             script.write_text('raise ValueError("broken")\n')
             with self.assertRaisesRegex(RuntimeError, 'broken'):
                 RunnerService.run_python_script(script)
+
+    def test_only_final_stdout_line_is_answer_and_colors_are_preserved_for_display(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / 'solution.py'
+            script.write_text('import sys\nprint("\\x1b[32mdebug\\x1b[0m")\nprint("\\x1b[33m42\\x1b[0m")\nprint("warning", file=sys.stderr)\n')
+            output = RunnerService.run_python_script(script)
+            self.assertEqual(output.answer, '42')
+            self.assertIn('\x1b[33m42\x1b[0m', output.display_answer)
+            self.assertIn('\x1b[32mdebug\x1b[0m', output.logs)
+            self.assertIn('warning', output.logs)
+
+    def test_file_change_interrupts_confirmation(self):
+        async def scenario(path):
+            snapshot = _file_snapshot((path,))
+            async def never_answer(message):
+                await asyncio.Event().wait()
+            with patch('aoco.command_manager.PromptService.confirm_async', never_answer):
+                task = asyncio.create_task(_confirm_or_change('Continue?', (path,), snapshot))
+                await asyncio.sleep(0)
+                path.write_text('edited')
+                self.assertIsNone(await asyncio.wait_for(task, timeout=2))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'solution.py'
+            path.write_text('initial')
+            asyncio.run(scenario(path))
 
     def test_failed_download_does_not_create_day_and_existing_files_survive(self):
         with tempfile.TemporaryDirectory() as directory:

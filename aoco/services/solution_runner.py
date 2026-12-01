@@ -1,6 +1,6 @@
 from aoco.constants import INPUT_TEST_FILENAME, INPUT_FILENAME
 from aoco.models.solution_run_state import SolutionRunState
-from aoco.services.runner import RunnerService
+from aoco.services.runner import RunnerService, SolutionOutput
 from aoco.services.storage import StorageService
 from aoco.utils import get_consumer_day_solution_file, get_storage_day_key
 
@@ -13,7 +13,7 @@ class SolutionRunnerService:
         self._state = state
         self._storage_service = storage_service
 
-    def run(self) -> str:
+    def run(self) -> SolutionOutput:
         args = (
             INPUT_TEST_FILENAME if self._state.is_test else INPUT_FILENAME,
             self._state.part,

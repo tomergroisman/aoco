@@ -12,6 +12,10 @@ class PromptService:
         return inquirer.confirm(text).execute()
 
     @staticmethod
+    async def confirm_async(text: str) -> bool:
+        return await inquirer.confirm(text).execute_async()
+
+    @staticmethod
     def select[T](text: str, options: list[(T, str)], initial_value: T | None = None):
         choices = [Choice(value, label) for (value, label) in options]
         return inquirer.select(
