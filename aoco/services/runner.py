@@ -1,21 +1,14 @@
 import subprocess
+import sys
 
 
 class RunnerService:
     @staticmethod
-    def run(command: str):
-        try:
-            return subprocess.check_output(
-                command,
-                shell=True,
-                executable="/bin/bash",
-            ).decode('utf-8').strip()
-        except subprocess.CalledProcessError as e:
-            print(e.output.decode('utf-8').strip())
-            return None
-
-
-    @staticmethod
-    def run_python_script(filename: str, *args):
-        script_args = " ".join(args)
-        return RunnerService.run(f"python {filename} {script_args}")
+    def run_python_script(filename: str, *args: str) -> str:
+        result = subprocess.run(
+            [sys.executable, str(filename), *args], capture_output=True, text=True
+        )
+        if result.returncode:
+            detail = result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
+            raise RuntimeError(f"Solution failed:\n{detail}")
+        return result.stdout.strip()

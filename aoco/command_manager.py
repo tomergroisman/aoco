@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 from time import sleep
 from termcolor import colored
 from termcolor._types import Color
@@ -32,15 +33,15 @@ class CommandManager:
         if should_initialize:
             self._initialize()
 
-    def select_day(self) -> str:
-        initial_date = self._get_last_finished_day() + 1
-        selected_day = PromptService.select(
+    def select_day(self, day: int | None = None) -> str:
+        initial_date = min(self._get_last_finished_day() + 1, 25)
+        selected_day = day or PromptService.select(
             text=s.day_selection_select_day,
             options=[(day, s.day_selection_day(str(day))) for day in range(1, 26)],
             initial_value=initial_date,
         )
-        if not FileService.is_dir_exists(get_consumer_day_dir(selected_day)):
-            self.advent_of_code_service.set_input_as_file(selected_day)
+        selected_day = str(selected_day)
+        self.advent_of_code_service.set_input_as_file(selected_day)
         return selected_day
 
     def watch_solutions(self, day: str):
@@ -97,17 +98,24 @@ class CommandManager:
     def _set_blueprint():
         blueprint_dir = get_blueprint_dir()
         consumer_days_dir = get_consumer_days_dir()
-        FileService.copy_tree(blueprint_dir, CONSUMER_ROOT_DIRNAME)
-        FileService.mkdir(consumer_days_dir)
+        FileService.create_dir_gracefully(consumer_days_dir)
+        template = blueprint_dir / "template.py"
+        target = Path(CONSUMER_ROOT_DIRNAME) / "template.py"
+        if not target.exists():
+            FileService.copy(template, target)
+        gitignore = Path(CONSUMER_ROOT_DIRNAME) / ".gitignore"
+        if not gitignore.exists():
+            FileService.copy(blueprint_dir / ".gitignore", gitignore)
 
     @staticmethod
     def _get_last_finished_day() -> int:
-        finished_days_dir_names = sorted(FileService.dir_content(get_consumer_days_dir()))
-        finished_days = sorted([
-            int(re.search(r"\d+", day_dir_name).group())
-            for day_dir_name in finished_days_dir_names
-        ])
-        return finished_days[-1] if finished_days else 0
+        days_dir = get_consumer_days_dir()
+        if not days_dir.is_dir():
+            return 0
+        days = [int(match.group(1)) for entry in days_dir.iterdir()
+                if entry.is_dir() and (match := re.fullmatch(r"day(\d+)", entry.name))
+                and 1 <= int(match.group(1)) <= 25]
+        return max(days, default=0)
 
     @property
     def _has_prerequisites_violation(self):

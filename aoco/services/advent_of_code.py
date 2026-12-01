@@ -27,9 +27,14 @@ class AdventOfCodeService:
         self._solution_runner_service_by_day: dict[str, SolutionRunnerService] = {}
 
     def set_input_as_file(self, day: str):
-        day_input = self._fetch_day_input(day)
+        input_file = get_consumer_day_input_file(day)
+        day_input = self._fetch_day_input(day) if not input_file.is_file() else None
         self._create_day_dir_gracefully(day)
-        self._write_day_input_files(day, day_input)
+        if day_input is not None:
+            FileService.write(input_file, day_input)
+        test_file = get_consumer_day_input_test_file(day)
+        if not test_file.exists():
+            FileService.write(test_file, "")
         self._write_day_solution_file_if_missing(day)
 
     def get_solution_run_state(self, day: str) -> SolutionRunState:

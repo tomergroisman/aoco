@@ -17,5 +17,10 @@ class ArgumentService:
             help=s.help_init_command_description,
         )
 
-    def parse_args(self) -> dict[str, str]:
+        self.parser.add_argument(
+            "-d", "--day", type=int, choices=range(1, 26),
+            help="select a day directly (1–25)",
+        )
+
+    def parse_args(self) -> dict:
         return self.parser.parse_args().__dict__

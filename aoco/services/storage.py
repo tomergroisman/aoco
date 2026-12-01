@@ -19,11 +19,8 @@ class StorageService:
 
     def _create_storage_from_storage_file(self) -> dict[str, str]:
         storage_str = FileService.read(self._storage_filename)
-        storage_rows = storage_str.split("\n")[:-1]
-        return {
-            key: value
-            for [key, value] in map(_split_by(KEY_VALUE_DELIMITER), storage_rows)
-        }
+        rows = (row for row in storage_str.splitlines() if row)
+        return dict(row.split(KEY_VALUE_DELIMITER, 1) for row in rows)
 
     def _update_storage_file(self) -> None:
         updated_storage_str = self._stringify_storage()
