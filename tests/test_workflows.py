@@ -1,4 +1,6 @@
 import asyncio
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import os
 import subprocess
 import sys
@@ -8,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from aoco.services.storage import StorageService
-from aoco.command_manager import _confirm_or_change, _file_snapshot
+from aoco.command_manager import _confirm_or_change, _file_snapshot, _run_or_change
 from aoco.services.runner import RunnerService
 from aoco.services.network import NetworkService
 from aoco.services.advent_of_code import AdventOfCodeService
@@ -30,20 +32,50 @@ class WorkflowsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='aoco space ') as directory:
             script = Path(directory) / 'solution.py'
             script.write_text('import sys\nprint(sys.argv[1])\n')
-            self.assertEqual(RunnerService.run_python_script(script, 'input test.txt').answer, 'input test.txt')
+            self.assertEqual(asyncio.run(RunnerService.run_python_script(script, 'input test.txt')).answer, 'input test.txt')
             script.write_text('raise ValueError("broken")\n')
-            with self.assertRaisesRegex(RuntimeError, 'broken'):
-                RunnerService.run_python_script(script)
+            stderr = io.StringIO()
+            with redirect_stderr(stderr), self.assertRaisesRegex(RuntimeError, 'exited with code'):
+                asyncio.run(RunnerService.run_python_script(script))
+            self.assertIn('broken', stderr.getvalue())
 
     def test_only_final_stdout_line_is_answer_and_colors_are_preserved_for_display(self):
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / 'solution.py'
             script.write_text('import sys\nprint("\\x1b[32mdebug\\x1b[0m")\nprint("\\x1b[33m42\\x1b[0m")\nprint("warning", file=sys.stderr)\n')
-            output = RunnerService.run_python_script(script)
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                output = asyncio.run(RunnerService.run_python_script(script))
             self.assertEqual(output.answer, '42')
             self.assertIn('\x1b[33m42\x1b[0m', output.display_answer)
-            self.assertIn('\x1b[32mdebug\x1b[0m', output.logs)
-            self.assertIn('warning', output.logs)
+            self.assertIn('\x1b[32mdebug\x1b[0m', stdout.getvalue())
+            self.assertIn('warning', stderr.getvalue())
+
+    def test_output_streams_and_change_stops_running_solution(self):
+        async def scenario(path):
+            snapshot = _file_snapshot((path,))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                task = asyncio.create_task(_run_or_change(
+                    RunnerService.run_python_script(path), (path,), snapshot
+                ))
+                async def wait_for_output():
+                    while 'working' not in output.getvalue():
+                        await asyncio.sleep(0.01)
+                await asyncio.wait_for(wait_for_output(), 3)
+                self.assertFalse(task.done())
+                path.write_text('print(42)\n')
+                changed, result = await asyncio.wait_for(task, 3)
+                self.assertTrue(changed)
+                self.assertIsNone(result)
+                restarted = await RunnerService.run_python_script(path)
+            self.assertEqual(restarted.answer, '42')
+            self.assertNotIn('stale answer', output.getvalue())
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'solution.py'
+            path.write_text('import time\nprint("working")\ntime.sleep(20)\nprint("stale answer")\n')
+            asyncio.run(scenario(path))
 
     def test_file_change_interrupts_confirmation(self):
         async def scenario(path):

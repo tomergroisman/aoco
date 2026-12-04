@@ -41,13 +41,13 @@ class AdventOfCodeService:
         solution_runner_service = self._get_solution_runner_service(day)
         return solution_runner_service.state
 
-    def run_solution(self, day: str) -> SolutionResult | None:
+    async def run_solution(self, day: str) -> SolutionResult | None:
         solution_runner_service = self._get_solution_runner_service(day)
         if solution_runner_service.state.has_done:
             return None
-        output = solution_runner_service.run()
+        output = await solution_runner_service.run()
         return SolutionResult(output.answer, solution_runner_service.state.is_test,
-                              logs=output.logs, display_answer=output.display_answer)
+                              display_answer=output.display_answer)
 
     def advance_solution(self, day: str, answer: str):
         solution_runner_service = self._get_solution_runner_service(day)

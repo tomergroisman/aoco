@@ -13,12 +13,12 @@ class SolutionRunnerService:
         self._state = state
         self._storage_service = storage_service
 
-    def run(self) -> SolutionOutput:
+    async def run(self) -> SolutionOutput:
         args = (
             INPUT_TEST_FILENAME if self._state.is_test else INPUT_FILENAME,
             self._state.part,
         )
-        return RunnerService.run_python_script(
+        return await RunnerService.run_python_script(
             get_consumer_day_solution_file(self._day), *args
         )
 

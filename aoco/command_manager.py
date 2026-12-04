@@ -59,7 +59,12 @@ class CommandManager:
             clear()
             self._print_solution_run_header(day)
             try:
-                result = self.advent_of_code_service.run_solution(day)
+                LoggerService.log(colored("OUTPUT", color="cyan", attrs=["bold"]))
+                changed, result = await _run_or_change(
+                    self.advent_of_code_service.run_solution(day), paths, snapshot
+                )
+                if changed:
+                    continue
             except SolutionExecutionError as exc:
                 LoggerService.log(str(exc))
                 LoggerService.log("\nWaiting for a file change (Ctrl+C to quit)...")
@@ -68,10 +73,6 @@ class CommandManager:
             if result is None:
                 return LoggerService.log(s.run_phase_well_done)
 
-            if result.logs:
-                LoggerService.log(colored("LOGS", color="cyan", attrs=["bold"]))
-                LoggerService.log(result.logs)
-                LoggerService.log("")
             self._print_answer(result.display_answer)
             message = s.run_phase_should_continue if result.is_test else s.run_phase_should_submit
             choice = await _confirm_or_change(message, paths, snapshot)
@@ -172,3 +173,18 @@ async def _confirm_or_change(message, paths, snapshot):
             if not task.done():
                 task.cancel()
         await asyncio.gather(prompt, changed, return_exceptions=True)
+
+
+async def _run_or_change(run, paths, snapshot):
+    solution = asyncio.create_task(run)
+    changed = asyncio.create_task(_wait_for_change(paths, snapshot))
+    try:
+        done, _ = await asyncio.wait((solution, changed), return_when=asyncio.FIRST_COMPLETED)
+        if changed in done or _file_snapshot(paths) != snapshot:
+            return True, None
+        return False, solution.result()
+    finally:
+        for task in (solution, changed):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(solution, changed, return_exceptions=True)
